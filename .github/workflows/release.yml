@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go install github.com/caarlos0/svu/v3@latest
+      - run: go install github.com/caarlos0/svu/v3@v3.4.1
       - id: next
         run: echo "tag=$(svu next)" >> "$GITHUB_OUTPUT"
       - id: push
