@@ -1004,15 +1004,15 @@
       "platform": "linux/amd64",
       "license": "MIT",
       "archive": {
-        "path": "onnxruntime-linux-x64-1.30.0.tgz",
-        "source": "https://github.com/microsoft/onnxruntime/releases/download/v1.30.0/onnxruntime-linux-x64-1.30.0.tgz",
-        "sha256": "a5ed5a3cac51fbb2e90da632ae43d19212faaa20e76484e62bcb7c23ddb3b3fd",
-        "size": 11306877
+        "path": "onnxruntime-1.30.0-cp312-cp312-manylinux_2_28_x86_64.whl",
+        "source": "https://files.pythonhosted.org/packages/34/35/e7f862dbacbc99fadd9b14a614e49c99bf0f35fd9927a82f096e3de33531/onnxruntime-1.30.0-cp312-cp312-manylinux_2_28_x86_64.whl",
+        "sha256": "fa688e7891a6aa206636fe7372e27ee75fd17713289f6b4fc7b190e0a7de9328",
+        "size": 23585654
       },
-      "library": "onnxruntime-linux-x64-1.30.0/lib/libonnxruntime.so.1.30.0",
+      "library": "onnxruntime/capi/libonnxruntime.so.1.30.0",
       "extra": [
-        "onnxruntime-linux-x64-1.30.0/LICENSE",
-        "onnxruntime-linux-x64-1.30.0/ThirdPartyNotices.txt"
+        "onnxruntime/LICENSE",
+        "onnxruntime/ThirdPartyNotices.txt"
       ]
     },
     {
@@ -1022,15 +1022,15 @@
       "platform": "linux/arm64",
       "license": "MIT",
       "archive": {
-        "path": "onnxruntime-linux-aarch64-1.30.0.tgz",
-        "source": "https://github.com/microsoft/onnxruntime/releases/download/v1.30.0/onnxruntime-linux-aarch64-1.30.0.tgz",
-        "sha256": "e16a27a8ed330bbc698df7330b0cf56e722f354e3bcc92118682c74ef3c3e3da",
-        "size": 10269495
+        "path": "onnxruntime-1.30.0-cp312-cp312-manylinux_2_28_aarch64.whl",
+        "source": "https://files.pythonhosted.org/packages/16/bd/cbc5b8f91963689fdd622f463508c01d0aa95d3f944747b1e0b1eb2160b8/onnxruntime-1.30.0-cp312-cp312-manylinux_2_28_aarch64.whl",
+        "sha256": "6c32a000d5139a38ba9349030b0032e3331acb559d596b22738d9d2b343a2b83",
+        "size": 21345202
       },
-      "library": "onnxruntime-linux-aarch64-1.30.0/lib/libonnxruntime.so.1.30.0",
+      "library": "onnxruntime/capi/libonnxruntime.so.1.30.0",
       "extra": [
-        "onnxruntime-linux-aarch64-1.30.0/LICENSE",
-        "onnxruntime-linux-aarch64-1.30.0/ThirdPartyNotices.txt"
+        "onnxruntime/LICENSE",
+        "onnxruntime/ThirdPartyNotices.txt"
       ]
     },
     {
@@ -1040,15 +1040,15 @@
       "platform": "darwin/arm64",
       "license": "MIT",
       "archive": {
-        "path": "onnxruntime-osx-arm64-1.30.0.tgz",
-        "source": "https://github.com/microsoft/onnxruntime/releases/download/v1.30.0/onnxruntime-osx-arm64-1.30.0.tgz",
-        "sha256": "6ebb5062a934537c352937821f9fe9718e7de1a2db1122a93dd363ffd53a7012",
-        "size": 42373116
+        "path": "onnxruntime-1.30.0-cp312-cp312-macosx_14_0_arm64.whl",
+        "source": "https://files.pythonhosted.org/packages/31/6f/48169f2e62b405bff5053cbd1d73fb5ce41ef7ecd13bb3bfcc191e689b8a/onnxruntime-1.30.0-cp312-cp312-macosx_14_0_arm64.whl",
+        "sha256": "001ed726c9bd5e2bc92faade7d37d889e9606a350b7d5529f0227df2e3bb57fd",
+        "size": 21544867
       },
-      "library": "onnxruntime-osx-arm64-1.30.0/lib/libonnxruntime.1.30.0.dylib",
+      "library": "onnxruntime/capi/libonnxruntime.1.30.0.dylib",
       "extra": [
-        "onnxruntime-osx-arm64-1.30.0/LICENSE",
-        "onnxruntime-osx-arm64-1.30.0/ThirdPartyNotices.txt"
+        "onnxruntime/LICENSE",
+        "onnxruntime/ThirdPartyNotices.txt"
       ]
     }
   ]

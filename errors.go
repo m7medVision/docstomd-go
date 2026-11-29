@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/m7medVision/docstomd-go/internal/formats/imagepdf"
 	"github.com/m7medVision/docstomd-go/internal/model"
 	"github.com/m7medVision/docstomd-go/internal/opc"
 )
@@ -95,6 +96,22 @@ func mapOfficeError(err error) error {
 			return Malformed("package", malformed.Detail)
 		}
 		return Malformed(malformed.Part, malformed.Detail)
+	}
+	return err
+}
+
+func mapImageError(f Format, err error) error {
+	var (
+		malformed *imagepdf.MalformedError
+		limit     *imagepdf.LimitError
+	)
+	switch {
+	case errors.Is(err, imagepdf.ErrMultiPage):
+		return Unsupported("multi-page tiff")
+	case errors.As(err, &limit):
+		return ResourceLimit("image pixels", limit.Detail)
+	case errors.As(err, &malformed):
+		return Malformed(f.String(), malformed.Detail)
 	}
 	return err
 }

@@ -1,5 +1,6 @@
-// Package docstomd converts documents (PDF, DOCX, XLSX, PPTX) to
-// LLM-ready Markdown, classifying PDFs and routing only scanned pages to OCR.
+// Package docstomd converts documents (PDF, DOCX, XLSX, PPTX) and images
+// (PNG, JPEG, TIFF) to LLM-ready Markdown, classifying PDFs and routing only
+// scanned pages, and every image, to OCR.
 package docstomd
 
 import (
@@ -13,6 +14,7 @@ import (
 
 	"github.com/m7medVision/docstomd-go/internal/formats"
 	"github.com/m7medVision/docstomd-go/internal/formats/docx"
+	"github.com/m7medVision/docstomd-go/internal/formats/imagepdf"
 	"github.com/m7medVision/docstomd-go/internal/formats/pptx"
 	"github.com/m7medVision/docstomd-go/internal/formats/xlsx"
 	"github.com/m7medVision/docstomd-go/internal/model"
@@ -38,6 +40,9 @@ const (
 	FormatPptx    = formats.Pptx
 	FormatRtf     = formats.Rtf
 	FormatOle     = formats.Ole
+	FormatPNG     = formats.PNG
+	FormatJPEG    = formats.JPEG
+	FormatTIFF    = formats.TIFF
 )
 
 type Options struct {
@@ -308,9 +313,30 @@ func Convert(ctx context.Context, r io.Reader, opts Options) (*Result, error) {
 		return convertOffice(start, f, data, pptx.Parse)
 	case FormatXlsx:
 		return convertOffice(start, f, data, xlsx.Parse)
+	case FormatPNG, FormatJPEG, FormatTIFF:
+		return convertImage(ctx, start, f, data, opts)
 	default:
 		return nil, Unsupported(f.String())
 	}
+	return convertPDF(ctx, start, data, opts)
+}
+
+// convertImage wraps the image as a one-page PDF so it is routed, OCRed,
+// fused and billed exactly like a scanned PDF page.
+func convertImage(ctx context.Context, start time.Time, f Format, data []byte, opts Options) (*Result, error) {
+	wrapped, err := imagepdf.ToPDF(data, f)
+	if err != nil {
+		return nil, mapImageError(f, err)
+	}
+	result, err := convertPDF(ctx, start, wrapped, opts)
+	if err != nil {
+		return nil, err
+	}
+	result.Format = f
+	return result, nil
+}
+
+func convertPDF(ctx context.Context, start time.Time, data []byte, opts Options) (*Result, error) {
 	doc, err := parse.Parse(data)
 	if err != nil {
 		return nil, mapPDFError(err)

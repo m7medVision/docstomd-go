@@ -374,8 +374,11 @@ func (p *Provider) Close() error {
 	proc := p.proc
 	p.proc = nil
 	_ = proc.stdin.Close()
-	exited := make(chan error, 1)
-	go func() { exited <- proc.cmd.Wait() }()
+	exited := make(chan struct{})
+	go func() {
+		_ = proc.cmd.Wait()
+		close(exited)
+	}()
 	select {
 	case <-exited:
 	case <-time.After(closeGrace):

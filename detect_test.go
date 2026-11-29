@@ -43,6 +43,12 @@ func TestDetectContentMagic(t *testing.T) {
 		{"rtf header", `{\rtf1\ansi`, FormatRtf},
 		{"rtf wins over embedded pdf literal", `{\rtf1\ansi %PDF-1.4 mentioned}`, FormatRtf},
 		{"ole header", string(oleHeader), FormatOle},
+		{"png signature", "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", FormatPNG},
+		{"jpeg soi", "\xff\xd8\xff\xe0\x00\x10JFIF\x00", FormatJPEG},
+		{"tiff little endian", "II*\x00\x08\x00\x00\x00", FormatTIFF},
+		{"tiff big endian", "MM\x00*\x00\x00\x00\x08", FormatTIFF},
+		{"bigtiff is not tiff", "II+\x00\x08\x00\x00\x00", FormatUnknown},
+		{"gif stays unknown", "GIF89a\x01\x00\x01\x00", FormatUnknown},
 		{"garbage", "plain text, nothing else", FormatUnknown},
 		{"empty", "", FormatUnknown},
 	}
@@ -213,6 +219,45 @@ func TestDetectExtensionFallbackOnlyWhenInconclusive(t *testing.T) {
 	}
 	if det.Format != FormatOle {
 		t.Errorf("named .doc: format = %v, want ole via name", det.Format)
+	}
+}
+
+func TestDetectImageExtensionFallbackOnlyWhenInconclusive(t *testing.T) {
+	cases := []struct {
+		name string
+		want Format
+	}{
+		{"shot.png", FormatPNG},
+		{"photo.JPG", FormatJPEG},
+		{"photo.jpeg", FormatJPEG},
+		{"fax.tif", FormatTIFF},
+		{"fax.tiff", FormatTIFF},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			det, err := Detect(context.Background(), bytes.NewReader(nil), tc.name)
+			if err != nil {
+				t.Fatalf("Detect: %v", err)
+			}
+			if det.Format != tc.want {
+				t.Errorf("empty %s: format = %v, want %v", tc.name, det.Format, tc.want)
+			}
+		})
+	}
+	det, err := Detect(context.Background(), bytes.NewReader([]byte("\x89PNG\r\n\x1a\n")), "scan.pdf")
+	if err != nil {
+		t.Fatalf("Detect: %v", err)
+	}
+	if det.Format != FormatPNG || det.PDF != nil {
+		t.Errorf("png bytes named .pdf: format = %v, pdf block = %v; want png without a pdf block", det.Format, det.PDF)
+	}
+}
+
+func TestImageFormatNames(t *testing.T) {
+	for f, want := range map[Format]string{FormatPNG: "png", FormatJPEG: "jpeg", FormatTIFF: "tiff"} {
+		if got, _ := f.MarshalText(); string(got) != want {
+			t.Errorf("format %d marshals as %q, want %q", f, got, want)
+		}
 	}
 }
 

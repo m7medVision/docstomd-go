@@ -33,7 +33,8 @@ const (
 const usageText = `usage: docstomd <command> [flags] <file>
 
 commands:
-  convert   convert a document to Markdown
+  convert   convert a document (PDF, DOCX, XLSX, PPTX) or an image
+            (PNG, JPEG, TIFF; always OCRed) to Markdown
   detect    report the detected document format
   ocr       manage local OCR models: ocr list, ocr install <id>...
   version   print the version
@@ -41,8 +42,8 @@ commands:
 common flags:
   --json    emit machine-readable JSON
 
-convert OCR flags (PDF):
-  --ocr off|auto|force   off fails scanned PDFs with exit 3; auto OCRs routed pages; force OCRs all
+convert OCR flags (PDF and images):
+  --ocr off|auto|force   off fails scanned PDFs and images with exit 3; auto OCRs routed pages; force OCRs all
   --ocr-dry-run          with --ocr auto|force, report billed pages and estimated cost without calling the provider
   --ocr-max-pages N      send at most N pages per document to OCR
   --ocr-max-pages-run N  send at most N pages to OCR across all inputs
@@ -63,7 +64,8 @@ convert several files:
 run 'docstomd <command> --help' for every flag.
 
 exit codes:
-  0 success, 1 usage, 2 unsupported input, 3 OCR required, 4 conversion error,
+  0 success, 1 usage, 2 unsupported input, 3 OCR required (scanned PDF or image),
+  4 conversion error,
   5 OCR engine unavailable or broke the protocol
 `
 
