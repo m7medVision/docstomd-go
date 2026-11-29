@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"image"
+	"image/png"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -419,6 +421,57 @@ func TestConvertNeedsOcrExitCode(t *testing.T) {
 	}
 	if !strings.Contains(stdout, `"code":"needsOcr"`) || !strings.Contains(stdout, `"pages":[1,2]`) {
 		t.Errorf("json missing needsOcr payload:\n%s", stdout)
+	}
+}
+
+func writePNG(t *testing.T) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, 32, 16))); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "screenshot.png")
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestConvertImageWithOCROffExitsNeedsOcr(t *testing.T) {
+	code, stdout, _ := runCLI(t, "convert", "--json", writePNG(t))
+	if code != exitNeedsOcr {
+		t.Errorf("exit = %d, want %d", code, exitNeedsOcr)
+	}
+	if !strings.Contains(stdout, `"code":"needsOcr"`) || !strings.Contains(stdout, `"pages":[1]`) {
+		t.Errorf("json missing needsOcr payload for page 1:\n%s", stdout)
+	}
+}
+
+func TestDetectImageReportsItsFormat(t *testing.T) {
+	code, stdout, _ := runCLI(t, "detect", "--json", writePNG(t))
+	if code != exitOK || !strings.Contains(stdout, `"format":"png"`) || strings.Contains(stdout, `"pdf"`) {
+		t.Errorf("detect exit = %d, stdout = %s", code, stdout)
+	}
+}
+
+func TestConvertImageThroughAnExternalEngine(t *testing.T) {
+	code, stdout, stderr := runCLI(t, "convert", "--ocr", "auto", "--ocr-provider", stubEngine(t, "markdown"), "--json", writePNG(t))
+	if code != exitOK {
+		t.Fatalf("exit = %d, stderr %s", code, stderr)
+	}
+	for _, want := range []string{`"format":"png"`, "page 1 of %PDF", `"pages_billed":1`} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout missing %s:\n%s", want, stdout)
+		}
+	}
+}
+
+func TestHelpNamesImageInput(t *testing.T) {
+	_, stdout, _ := runCLI(t, "--help")
+	for _, want := range []string{"PNG, JPEG, TIFF", "3 OCR required (scanned PDF or image)"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("help missing %q:\n%s", want, stdout)
+		}
 	}
 }
 

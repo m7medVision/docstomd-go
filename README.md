@@ -1,7 +1,8 @@
 # docstomd
 
-Convert documents (PDF, DOCX, XLSX, PPTX) to clean, LLM-ready
-GitHub-Flavored Markdown, as a Go library and a single CLI binary.
+Convert documents (PDF, DOCX, XLSX, PPTX) and images (PNG, JPEG, TIFF) to
+clean, LLM-ready GitHub-Flavored Markdown, as a Go library and a single CLI
+binary.
 
 - **PDF:** classified in milliseconds. Each page is routed to native text
   extraction or to OCR. The geometry-driven pipeline emits headings, lists,
@@ -13,6 +14,8 @@ GitHub-Flavored Markdown, as a Go library and a single CLI binary.
   incurred.
 - **Office formats:** DOCX, XLSX and PPTX share one intermediate
   representation and one Markdown serializer.
+- **Images:** a screenshot or a photographed page converts with the same
+  call, as one scanned page sent to the configured OCR provider.
 - **Measured:** local benchmarks gate quality and speed against committed
   baselines (`make bench-pdf`, `make bench-ocr`, `make bench-formats`).
 
@@ -35,7 +38,7 @@ go get github.com/m7medVision/docstomd-go
 ## CLI
 
 ```text
-docstomd convert [flags] <file>    convert a document to Markdown
+docstomd convert [flags] <file>    convert a document or image to Markdown
 docstomd convert --out-dir DIR [flags] <file>...   convert several documents
 docstomd detect  [flags] <file>    report the detected format (and PDF classification)
 docstomd ocr list | install <id>   manage local OCR models (runs docstomd-ocr-local)
@@ -102,7 +105,7 @@ with reasons. Detection never calls a provider.
 | 0 | Success |
 | 1 | Usage error |
 | 2 | Unsupported input format |
-| 3 | OCR required: the PDF is scanned or image-based and `--ocr` is `off` |
+| 3 | OCR required: the PDF is scanned or image-based, or the input is an image, and `--ocr` is `off` |
 | 4 | Any other conversion error (malformed, encrypted, I/O, OCR provider) |
 | 5 | OCR cannot run here (`ocrUnavailable`: no engine, runtime or model) or the OCR engine broke the protocol (`ocrProtocol`) |
 
@@ -129,6 +132,28 @@ Text-based PDFs convert without any network access. A PDF classified as
 `scanned` or `image_based` exits with code 3 and lists the pages, unless OCR
 is enabled. On other PDFs, routed pages keep whatever native text they have
 while OCR is off.
+
+### Images (PNG, JPEG, TIFF)
+
+```sh
+docstomd convert --ocr auto photo.jpg > photo.md
+docstomd convert --ocr auto --ocr-dry-run --json screenshot.png
+```
+
+An image is one scanned page: it is always routed to OCR (`page_count` 1,
+`pages_needing_ocr` `[1]`, reason `scanned`) and the result has the same
+Markdown, `needs_review` and `ocr_cost` as a one-page scanned PDF. With
+`--ocr off` it fails with `needsOcr` (exit 3) rather than returning empty
+Markdown. Every OCR provider receives the image wrapped in a one-page PDF, so
+existing protocol engines need no change.
+
+- JPEG is embedded unchanged; its EXIF orientation is honoured, so phone
+  photos reach OCR upright.
+- PNG and TIFF are decoded and embedded losslessly; transparency is
+  flattened onto white.
+- Images above 64 megapixels fail with `resourceLimit`; unreadable images
+  with `malformed`. Multi-page TIFFs, GIF, WebP, BMP and HEIC are
+  `unsupported`.
 
 ### Office formats: common behavior
 
@@ -315,8 +340,8 @@ Inside a group shape.
 
 ## OCR
 
-OCR applies to PDFs only. Each page is routed to OCR when the detector finds
-it `scanned`, `no_text` or `vector_text`, or when the text-quality check
+OCR applies to PDFs and images (an image is always one routed `scanned`
+page). Each PDF page is routed to OCR when the detector finds it `scanned`, `no_text` or `vector_text`, or when the text-quality check
 finds its text layer garbled (`suspected_garbled_text`).
 
 | Mode | Pages sent to the provider |

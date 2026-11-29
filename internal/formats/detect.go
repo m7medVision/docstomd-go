@@ -19,6 +19,9 @@ const (
 	Pptx
 	Rtf
 	Ole
+	PNG
+	JPEG
+	TIFF
 )
 
 func (f Format) String() string {
@@ -35,6 +38,12 @@ func (f Format) String() string {
 		return "rtf"
 	case Ole:
 		return "ole"
+	case PNG:
+		return "png"
+	case JPEG:
+		return "jpeg"
+	case TIFF:
+		return "tiff"
 	default:
 		return "unknown"
 	}
@@ -45,9 +54,13 @@ func (f Format) MarshalText() ([]byte, error) {
 }
 
 var (
-	oleMagic = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
-	rtfMagic = []byte("{\\rtf")
-	pdfMagic = []byte("%PDF-")
+	oleMagic  = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
+	rtfMagic  = []byte("{\\rtf")
+	pdfMagic  = []byte("%PDF-")
+	pngMagic  = []byte("\x89PNG\r\n\x1a\n")
+	jpegMagic = []byte{0xFF, 0xD8, 0xFF}
+	tiffLE    = []byte("II*\x00")
+	tiffBE    = []byte("MM\x00*")
 )
 
 type officeKind struct {
@@ -78,6 +91,12 @@ func Detect(data []byte, name string) Format {
 		return Rtf
 	case bytes.HasPrefix(data, oleMagic):
 		return Ole
+	case bytes.HasPrefix(data, pngMagic):
+		return PNG
+	case bytes.HasPrefix(data, jpegMagic):
+		return JPEG
+	case bytes.HasPrefix(data, tiffLE), bytes.HasPrefix(data, tiffBE):
+		return TIFF
 	case isZip(data):
 		pkg, err := opc.Open(data)
 		if err != nil {
@@ -161,6 +180,12 @@ func fromExtension(name string) Format {
 		return Rtf
 	case ".doc", ".xls", ".ppt", ".pps", ".pot":
 		return Ole
+	case ".png":
+		return PNG
+	case ".jpg", ".jpeg":
+		return JPEG
+	case ".tif", ".tiff":
+		return TIFF
 	}
 	return Unknown
 }
