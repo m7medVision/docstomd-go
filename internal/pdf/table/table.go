@@ -15,6 +15,7 @@ type Region struct {
 	X0, X1, Y0, Y1 float64
 	ColX, RowY     []float64
 	Cells          [][]string
+	aligned        bool
 }
 
 func (r *Region) contains(item extract.TextItem) bool {
@@ -25,49 +26,231 @@ func (r *Region) contains(item extract.TextItem) bool {
 const (
 	edgeClusterTol = 3.0
 	minCellRects   = 6
+	alignColGap    = 1.5
+	alignMinRows   = 3
+	alignMinCols   = 3
 )
 
-// Detect finds ruled and band-ruled tables on a page and fills cells with
-// item text; header rects give column structure, item y-bands extend data
-// rows. Items consumed by a table are returned as the remainder.
+// Detect finds ruled, band-ruled, and alignment tables on a page and fills
+// cells with item text.
 func Detect(page extract.PageResult) ([]Region, []extract.TextItem) {
 	cellRects, verticals := classifyRects(page.Rects)
-	regions := gridFromRects(cellRects, page)
+	candidates := gridFromRects(cellRects, page)
 	for _, band := range gridFromBands(cellRects, verticals, page) {
 		overlaps := false
-		for _, existing := range regions {
+		for _, existing := range candidates {
 			if band.X0 >= existing.X0-2 && band.X1 <= existing.X1+2 && band.Y0 >= existing.Y0-2 && band.Y1 <= existing.Y1+2 {
 				overlaps = true
 				break
 			}
 		}
 		if !overlaps {
-			regions = append(regions, band)
+			candidates = append(candidates, band)
 		}
 	}
+	used := map[*extract.TextItem]bool{}
+	var regions []Region
+	for i := range candidates {
+		extendDataRows(&candidates[i], page.Items)
+		if len(candidates[i].RowY) >= 3 {
+			regions = append(regions, candidates[i])
+		}
+	}
+	for i := range regions {
+		fillCells(&regions[i], page.Items, used)
+	}
+	regions = append(regions, alignmentRegions(page, regions, used)...)
 	if len(regions) == 0 {
 		return nil, page.Items
 	}
 	var remainder []extract.TextItem
-	used := map[*extract.TextItem]bool{}
-	var valid []Region
-	for i := range regions {
-		extendDataRows(&regions[i], page.Items)
-		if len(regions[i].RowY) >= 3 {
-			valid = append(valid, regions[i])
-			continue
-		}
-	}
-	for i := range valid {
-		fillCells(&valid[i], page.Items, used)
-	}
-	regions = valid
 	for i := range page.Items {
 		if !used[&page.Items[i]] {
 			remainder = append(remainder, page.Items[i])
 		}
 	}
 	return regions, remainder
+}
+
+// RemainderAndAlignmentItems is the text whose size chooses headings and paragraph gaps.
+func RemainderAndAlignmentItems(page extract.PageResult, accepted []Region, remainder []extract.TextItem) []extract.TextItem {
+	aligned := false
+	for i := range accepted {
+		if accepted[i].aligned {
+			aligned = true
+			break
+		}
+	}
+	if !aligned {
+		return remainder
+	}
+	out := append([]extract.TextItem(nil), remainder...)
+	for _, it := range page.Items {
+		if it.ItemType != extract.ItemText {
+			continue
+		}
+		inAligned, inAccepted := false, false
+		for i := range accepted {
+			if !accepted[i].contains(it) {
+				continue
+			}
+			if accepted[i].aligned {
+				inAligned = true
+			} else {
+				inAccepted = true
+			}
+		}
+		if inAligned && !inAccepted {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func alignmentRegions(page extract.PageResult, accepted []Region, used map[*extract.TextItem]bool) []Region {
+	var items []*extract.TextItem
+	for i := range page.Items {
+		it := &page.Items[i]
+		if it.ItemType != extract.ItemText || strings.Trim(it.Text, " \t") == "" {
+			continue
+		}
+		if insideAccepted(accepted, *it) {
+			continue
+		}
+		items = append(items, it)
+	}
+	sort.SliceStable(items, func(a, b int) bool {
+		if items[a].Y != items[b].Y {
+			return items[a].Y > items[b].Y
+		}
+		return items[a].X < items[b].X
+	})
+	var bands [][]*extract.TextItem
+	for _, it := range items {
+		if n := len(bands); n > 0 && math.Abs(bands[n-1][0].Y-it.Y) <= math.Max(3.0, math.Abs(it.FontSize)*0.5) {
+			bands[n-1] = append(bands[n-1], it)
+			continue
+		}
+		bands = append(bands, []*extract.TextItem{it})
+	}
+	rows := make([][][]*extract.TextItem, len(bands))
+	for i, band := range bands {
+		rows[i] = splitAlignCells(band)
+	}
+	var regions []Region
+	var open [][][]*extract.TextItem
+	closeRun := func() {
+		if len(open) >= alignMinRows {
+			regions = append(regions, regionFromAlignment(open, pageNum(page), used))
+		}
+		open = nil
+	}
+	for _, cells := range rows {
+		if len(open) > 0 && alignRowJoins(open[0], cells) {
+			open = append(open, cells)
+			continue
+		}
+		if len(open) > 0 {
+			closeRun()
+		}
+		if len(cells) >= alignMinCols {
+			open = [][][]*extract.TextItem{cells}
+		}
+	}
+	if len(open) > 0 {
+		closeRun()
+	}
+	return regions
+}
+
+func insideAccepted(accepted []Region, it extract.TextItem) bool {
+	for i := range accepted {
+		if accepted[i].contains(it) {
+			return true
+		}
+	}
+	return false
+}
+
+func splitAlignCells(band []*extract.TextItem) [][]*extract.TextItem {
+	sorted := append([]*extract.TextItem(nil), band...)
+	sort.SliceStable(sorted, func(a, b int) bool { return sorted[a].X < sorted[b].X })
+	var cells [][]*extract.TextItem
+	var cur []*extract.TextItem
+	for _, it := range sorted {
+		if len(cur) > 0 {
+			prev := cur[len(cur)-1]
+			gap := it.X - (prev.X + prev.Width)
+			limit := alignColGap * math.Max(math.Abs(prev.FontSize), math.Abs(it.FontSize))
+			if gap > limit {
+				cells = append(cells, cur)
+				cur = nil
+			}
+		}
+		cur = append(cur, it)
+	}
+	if len(cur) > 0 {
+		cells = append(cells, cur)
+	}
+	return cells
+}
+
+func alignRowJoins(anchor, cells [][]*extract.TextItem) bool {
+	if len(cells) < alignMinCols || len(cells) != len(anchor) {
+		return false
+	}
+	for c, cell := range cells {
+		fs := cell[0].FontSize
+		if math.Abs(cell[0].X-anchor[c][0].X) > math.Max(3, 0.5*math.Abs(fs)) {
+			return false
+		}
+	}
+	return true
+}
+
+func regionFromAlignment(rows [][][]*extract.TextItem, page int, used map[*extract.TextItem]bool) Region {
+	nRows, nCols := len(rows), len(rows[0])
+	cells := make([][]string, nRows)
+	x0, y0 := math.Inf(1), math.Inf(1)
+	x1, y1 := math.Inf(-1), math.Inf(-1)
+	bottoms := make([]float64, nRows)
+	tops := make([]float64, nRows)
+	for r := range rows {
+		cells[r] = make([]string, nCols)
+		bottoms[r] = math.Inf(1)
+		tops[r] = math.Inf(-1)
+		for c, cell := range rows[r] {
+			parts := make([]string, len(cell))
+			for i, it := range cell {
+				parts[i] = it.Text
+				x0 = math.Min(x0, it.X)
+				y0 = math.Min(y0, it.Y)
+				x1 = math.Max(x1, it.X+it.Width)
+				y1 = math.Max(y1, it.Y+it.Height)
+				bottoms[r] = math.Min(bottoms[r], it.Y)
+				tops[r] = math.Max(tops[r], it.Y+it.Height)
+				used[it] = true
+			}
+			cells[r][c] = trimCell(strings.Join(parts, " "))
+		}
+	}
+	rowY := make([]float64, nRows+1)
+	for r := range nRows {
+		rowY[r] = bottoms[nRows-1-r]
+	}
+	rowY[nRows] = tops[0]
+	colX := make([]float64, nCols+1)
+	for c := range nCols {
+		colX[c] = rows[0][c][0].X
+	}
+	colX[nCols] = x1
+	return Region{
+		Page: page,
+		X0:   x0, X1: x1, Y0: y0, Y1: y1,
+		ColX: colX, RowY: rowY,
+		Cells:   cells,
+		aligned: true,
+	}
 }
 
 func classifyRects(rects []extract.Rect) (cells, verticals []extract.Rect) {

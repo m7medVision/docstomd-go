@@ -80,6 +80,7 @@ func ConvertPerPage(pages []extract.PageResult, opts Options) []PageMarkdown {
 // Convert renders items from every page into one Markdown document.
 func Convert(pages []extract.PageResult, opts Options) (string, Complexity) {
 	var blocks []block
+	var fontLines []line
 	var pagesWithCols []int
 	pagesWithTables := map[int]bool{}
 	for i, page := range pages {
@@ -92,6 +93,9 @@ func Convert(pages []extract.PageResult, opts Options) (string, Complexity) {
 		}
 		for _, ln := range groupLines(remainder, pageNum) {
 			blocks = append(blocks, block{page: pageNum, y: ln.y, line: &ln})
+		}
+		for _, ln := range groupLines(table.RemainderAndAlignmentItems(page, regions, remainder), pageNum) {
+			fontLines = append(fontLines, ln)
 		}
 		if hasColumns(page.Items) {
 			pagesWithCols = append(pagesWithCols, pageNum)
@@ -113,11 +117,9 @@ func Convert(pages []extract.PageResult, opts Options) (string, Complexity) {
 		furniture = detectFurniture(pages)
 	}
 
-	lines := linesOf(blocks)
-	base := baseFontSize(lines)
-	tiers := headingTiers(lines, base)
-
-	paragraphThreshold := computeParagraphThreshold(lines, base)
+	base := baseFontSize(fontLines)
+	tiers := headingTiers(fontLines, base)
+	paragraphThreshold := computeParagraphThreshold(fontLines, base)
 	var out []string
 	var paragraph []string
 	var prevLine line
@@ -217,16 +219,6 @@ func Convert(pages []extract.PageResult, opts Options) (string, Complexity) {
 	complexity := Complexity{PagesWithCols: pagesWithCols, PagesWithTables: tablePages}
 	complexity.IsComplex = len(pagesWithCols) > 0 || len(tablePages) > 0
 	return md, complexity
-}
-
-func linesOf(blocks []block) []line {
-	var lines []line
-	for _, blk := range blocks {
-		if blk.line != nil {
-			lines = append(lines, *blk.line)
-		}
-	}
-	return lines
 }
 
 func groupLines(items []extract.TextItem, page int) []line {
