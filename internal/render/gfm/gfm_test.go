@@ -419,3 +419,23 @@ func TestAllShapesGolden(t *testing.T) {
 		t.Fatal("render must be deterministic LF output")
 	}
 }
+
+func TestHeaderAndFooterRuns(t *testing.T) {
+	header := []m.Block{para(txt("Classification: Confidential"))}
+	runGoldens(t, []golden{
+		{"after body before notes, duplicates dropped", &m.Document{
+			Blocks:  []m.Block{para(txt("Body paragraph."), m.NoteRef("n"))},
+			Headers: [][]m.Block{header, header, {para(txt("  "))}},
+			Footers: [][]m.Block{
+				{para(txt("Valid until 2026-12-31"))},
+				{para(txt("Classification: Confidential"))},
+			},
+			Notes: []m.Note{note("n", para(txt("A footnote.")))},
+		}, "Body paragraph.[^1]\n\n**Header**\n\nClassification: Confidential\n\n**Footer**\n\nValid until 2026-12-31\n\n**Footer**\n\nClassification: Confidential\n\n[^1]: A footnote.\n"},
+		{"note reference in a header", &m.Document{
+			Blocks:  []m.Block{para(txt("Body."))},
+			Headers: [][]m.Block{{para(txt("See"), m.NoteRef("n"))}},
+			Notes:   []m.Note{note("n", para(txt("The note.")))},
+		}, "Body.\n\n**Header**\n\nSee[^1]\n\n[^1]: The note.\n"},
+	})
+}
