@@ -43,28 +43,32 @@ func resolveAnchors(doc *model.Document) anchorMap {
 			}
 		}
 	}
-	walkInlines(doc.Blocks, collectTargets)
+	for _, blocks := range stories(doc) {
+		walkInlines(blocks, collectTargets)
+	}
 	for _, n := range doc.Notes {
 		walkInlines(n.Blocks, collectTargets)
 	}
 
 	ids := uniqueIDs{used: map[string]bool{}, next: map[string]int{}}
-	walkBlocks(doc.Blocks, func(b model.Block) {
-		h, ok := b.(model.Heading)
-		if !ok {
-			return
-		}
-		slug := ids.claim(gfmSlug(model.PlainText(h.Content)))
-		bind := func(id string) {
-			if _, ok := resolved[id]; !ok {
-				resolved[id] = resolvedAnchor{fragment: slug}
+	for _, blocks := range stories(doc) {
+		walkBlocks(blocks, func(b model.Block) {
+			h, ok := b.(model.Heading)
+			if !ok {
+				return
 			}
-		}
-		if h.Anchor != "" {
-			bind(h.Anchor)
-		}
-		forEachAnchor(h.Content, bind)
-	})
+			slug := ids.claim(gfmSlug(model.PlainText(h.Content)))
+			bind := func(id string) {
+				if _, ok := resolved[id]; !ok {
+					resolved[id] = resolvedAnchor{fragment: slug}
+				}
+			}
+			if h.Anchor != "" {
+				bind(h.Anchor)
+			}
+			forEachAnchor(h.Content, bind)
+		})
+	}
 
 	assign := func(inlines []model.Inline) {
 		forEachAnchor(inlines, func(id string) {
@@ -73,7 +77,9 @@ func resolveAnchors(doc *model.Document) anchorMap {
 			}
 		})
 	}
-	walkInlines(doc.Blocks, assign)
+	for _, blocks := range stories(doc) {
+		walkInlines(blocks, assign)
+	}
 	for _, n := range doc.Notes {
 		walkInlines(n.Blocks, assign)
 	}

@@ -238,6 +238,12 @@ Jump to [the bookmarked paragraph](#plainmark).
 - **Notes and links:** footnotes and endnotes are renumbered by first
   reference. Hyperlinks resolve external, relative and bookmark targets,
   including `HYPERLINK` fields.
+- **Headers and footers:** they follow the body and precede notes. Each
+  distinct run is labeled **Header** or **Footer**, and the same text is
+  kept once. A later section keeps the previous header or footer until it
+  sets its own. A different first page, and even pages when the document
+  alternates them, contribute their own runs. `--omit-header-footer` leaves
+  both out.
 - **Math and text boxes:** equations (OMML) become LaTeX, inline or display.
   Text boxes follow their anchor paragraph. `Quote` and code styles become
   quote and code blocks.

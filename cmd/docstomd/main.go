@@ -58,6 +58,9 @@ convert OCR flags (PDF and images):
   --ocr-catalog C        local: extra model catalog file or https URL (repeatable)
   Mistral reads MISTRAL_API_KEY from the environment.
 
+convert DOCX flags:
+  --omit-header-footer   leave out headers and footers
+
 convert several files:
   docstomd convert --out-dir DIR a.pdf b.pdf   one OCR engine session serves all inputs
 
@@ -120,6 +123,7 @@ func runConvert(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	var ocrCatalogs stringList
 	fs.Var(&ocrCatalogs, "ocr-catalog", "local OCR: extra model catalog (file or https URL); repeatable")
 	ocrProvider := fs.String("ocr-provider", "", "OCR provider: mistral, local, exec:<path>, or a name from the config file (default: mistral when MISTRAL_API_KEY is set, else local)")
+	omitHeaderFooter := fs.Bool("omit-header-footer", false, "omit DOCX headers and footers")
 	if wantsHelp(args) {
 		fs.SetOutput(stdout)
 		fs.Usage()
@@ -194,14 +198,14 @@ func runConvert(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		DryRun:         *ocrDryRun,
 	}
 	if outputs == nil {
-		return convertToStdout(ctx, files[0], ocrOpts, *jsonOut, stdout, stderr)
+		return convertToStdout(ctx, files[0], ocrOpts, *omitHeaderFooter, *jsonOut, stdout, stderr)
 	}
 	if err := os.MkdirAll(*outDir, 0o755); err != nil {
 		return reportError(stdout, stderr, false, err)
 	}
 	exit := exitOK
 	for i, file := range files {
-		code := convertToFile(ctx, file, outputs[i], ocrOpts, *jsonOut, stderr)
+		code := convertToFile(ctx, file, outputs[i], ocrOpts, *omitHeaderFooter, *jsonOut, stderr)
 		if exit == exitOK {
 			exit = code
 		}
@@ -212,8 +216,8 @@ func runConvert(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	return exit
 }
 
-func convertToStdout(ctx context.Context, file string, ocrOpts docstomd.OCROptions, jsonOut bool, stdout, stderr io.Writer) int {
-	result, err := convertFile(ctx, file, ocrOpts)
+func convertToStdout(ctx context.Context, file string, ocrOpts docstomd.OCROptions, omitHeaderFooter, jsonOut bool, stdout, stderr io.Writer) int {
+	result, err := convertFile(ctx, file, ocrOpts, omitHeaderFooter)
 	if err != nil {
 		return reportError(stdout, stderr, jsonOut, err)
 	}
@@ -226,8 +230,8 @@ func convertToStdout(ctx context.Context, file string, ocrOpts docstomd.OCROptio
 
 // convertToFile converts one input of an --out-dir run; errors go to stderr
 // prefixed with the input name.
-func convertToFile(ctx context.Context, file, output string, ocrOpts docstomd.OCROptions, jsonOut bool, stderr io.Writer) int {
-	result, err := convertFile(ctx, file, ocrOpts)
+func convertToFile(ctx context.Context, file, output string, ocrOpts docstomd.OCROptions, omitHeaderFooter, jsonOut bool, stderr io.Writer) int {
+	result, err := convertFile(ctx, file, ocrOpts, omitHeaderFooter)
 	if err != nil {
 		fmt.Fprintf(stderr, "docstomd: %s: %s\n", file, humanError(err))
 		return exitCodeFor(docstomd.ErrorCodeOf(err))
@@ -249,12 +253,12 @@ func convertToFile(ctx context.Context, file, output string, ocrOpts docstomd.OC
 	return exitOK
 }
 
-func convertFile(ctx context.Context, file string, ocrOpts docstomd.OCROptions) (*docstomd.Result, error) {
+func convertFile(ctx context.Context, file string, ocrOpts docstomd.OCROptions, omitHeaderFooter bool) (*docstomd.Result, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
-	return docstomd.Convert(ctx, bytes.NewReader(data), docstomd.Options{FileName: file, OCR: ocrOpts})
+	return docstomd.Convert(ctx, bytes.NewReader(data), docstomd.Options{FileName: file, OCR: ocrOpts, OmitHeaderFooter: omitHeaderFooter})
 }
 
 // outputPaths maps inputs to <outDir>/<name>.md (or .json); nil without

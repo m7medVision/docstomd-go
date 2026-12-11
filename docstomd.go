@@ -54,7 +54,9 @@ type Options struct {
 	// DefaultMarkdownOptions. A non-nil value is used as is, so a zero
 	// MarkdownOptions turns every flag off.
 	Markdown *MarkdownOptions
-	OCR      OCROptions
+	// OmitHeaderFooter drops DOCX headers and footers. The zero value keeps them.
+	OmitHeaderFooter bool
+	OCR              OCROptions
 }
 
 // MarkdownOptions are the PDF Markdown reconstruction flags.
@@ -281,10 +283,14 @@ func ExtractItems(ctx context.Context, r io.Reader) (*ItemsResult, error) {
 	return result, nil
 }
 
-func convertOffice(start time.Time, f Format, data []byte, parse func([]byte) (*model.Document, error)) (*Result, error) {
+func convertOffice(start time.Time, f Format, data []byte, opts Options, parse func([]byte) (*model.Document, error)) (*Result, error) {
 	doc, err := parse(data)
 	if err != nil {
 		return nil, mapOfficeError(err)
+	}
+	if opts.OmitHeaderFooter {
+		doc.Headers = nil
+		doc.Footers = nil
 	}
 	return &Result{Markdown: gfm.Render(doc), Format: f, DurationMS: time.Since(start).Milliseconds()}, nil
 }
@@ -308,11 +314,11 @@ func Convert(ctx context.Context, r io.Reader, opts Options) (*Result, error) {
 	switch f {
 	case FormatPDF:
 	case FormatDocx:
-		return convertOffice(start, f, data, docx.Parse)
+		return convertOffice(start, f, data, opts, docx.Parse)
 	case FormatPptx:
-		return convertOffice(start, f, data, pptx.Parse)
+		return convertOffice(start, f, data, opts, pptx.Parse)
 	case FormatXlsx:
-		return convertOffice(start, f, data, xlsx.Parse)
+		return convertOffice(start, f, data, opts, xlsx.Parse)
 	case FormatPNG, FormatJPEG, FormatTIFF:
 		return convertImage(ctx, start, f, data, opts)
 	default:

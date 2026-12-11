@@ -8,9 +8,11 @@ package model
 import "strings"
 
 type Document struct {
-	Blocks []Block
-	Notes  []Note
-	Assets []Asset
+	Blocks  []Block
+	Headers [][]Block
+	Footers [][]Block
+	Notes   []Note
+	Assets  []Asset
 }
 
 type NoteKind int

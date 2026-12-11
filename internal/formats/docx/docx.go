@@ -142,7 +142,11 @@ func Parse(data []byte) (*model.Document, error) {
 			notes = append(notes, model.Note{ID: n.prefix + id, Kind: n.kind, Blocks: noteBlocks})
 		}
 	}
-	return &model.Document{Blocks: blocks, Notes: notes, Assets: c.assets.assets}, nil
+	headers, footers, err := c.marginals(body)
+	if err != nil {
+		return nil, err
+	}
+	return &model.Document{Blocks: blocks, Headers: headers, Footers: footers, Notes: notes, Assets: c.assets.assets}, nil
 }
 
 // relPart loads the internal target of a relationship; unknown, external,
