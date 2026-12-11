@@ -3,6 +3,7 @@ package markdown
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/m7medVision/docstomd-go/internal/pdf/extract"
@@ -107,5 +108,76 @@ func TestFixHyphenation(t *testing.T) {
 				t.Errorf("fixHyphenation(%q) = %q, want %q", tt.md, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestAlignmentTableIsOnePipeRowPerLine(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("BT /F1 16 Tf 1 0 0 1 72 720 Tm (Controls) Tj ")
+	b.WriteString("/F1 10 Tf 1 0 0 1 72 690 Tm (The following rows share one body size.) Tj ")
+	for n := 1; n <= 6; n++ {
+		y := 640 - (n-1)*14
+		fmt.Fprintf(&b, "1 0 0 1 72 %d Tm (AC-%d) Tj ", y, n)
+		fmt.Fprintf(&b, "1 0 0 1 140 %d Tm (Control name %d) Tj ", y, n)
+		fmt.Fprintf(&b, "1 0 0 1 300 %d Tm (Yes) Tj ", y)
+		fmt.Fprintf(&b, "1 0 0 1 360 %d Tm (Justification text for row %d) Tj ", y, n)
+	}
+	b.WriteString("ET")
+
+	got := convertPDF(t, buildPDF("Helvetica", b.String()))
+	if !strings.Contains(got, "# Controls") {
+		t.Errorf("markdown missing # Controls:\n%s", got)
+	}
+	if !strings.Contains(got, "The following rows share one body size.") {
+		t.Errorf("markdown missing body sentence:\n%s", got)
+	}
+	for _, line := range strings.Split(got, "\n") {
+		if strings.HasPrefix(line, "# The following") {
+			t.Errorf("body sentence is a heading: %q", line)
+		}
+		if strings.Contains(line, "AC-1") && strings.Contains(line, "AC-2") {
+			t.Errorf("AC-1 and AC-2 share a line: %q", line)
+		}
+	}
+	sep := "|---|---|---|---|"
+	header := "|AC-1|Control name 1|Yes|Justification text for row 1|"
+	if !strings.Contains(got, header+"\n"+sep+"\n") {
+		t.Errorf("AC-1 is not the header row followed by the separator:\n%s", got)
+	}
+	for n := 2; n <= 6; n++ {
+		row := fmt.Sprintf("|AC-%d|Control name %d|Yes|Justification text for row %d|", n, n, n)
+		if !strings.Contains(got, row) {
+			t.Errorf("missing pipe row %s\n%s", row, got)
+		}
+	}
+}
+
+func TestTwoColumnRunIsNotATable(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("BT /F1 10 Tf ")
+	for n := 0; n < 4; n++ {
+		y := 640 - n*14
+		fmt.Fprintf(&b, "1 0 0 1 72 %d Tm (Alpha) Tj ", y)
+		fmt.Fprintf(&b, "1 0 0 1 260 %d Tm (Beta) Tj ", y)
+	}
+	b.WriteString("ET")
+	got := convertPDF(t, buildPDF("Helvetica", b.String()))
+	if !strings.Contains(got, "Alpha") || !strings.Contains(got, "Beta") {
+		t.Fatalf("missing column text:\n%s", got)
+	}
+	for _, line := range strings.Split(got, "\n") {
+		if !strings.Contains(line, "|") || !strings.Contains(line, "-") {
+			continue
+		}
+		sep := true
+		for _, r := range line {
+			if r != '|' && r != '-' && r != ':' && r != ' ' {
+				sep = false
+				break
+			}
+		}
+		if sep {
+			t.Fatalf("pipe separator in two-column markdown: %q\n%s", line, got)
+		}
 	}
 }
