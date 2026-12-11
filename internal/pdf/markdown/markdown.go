@@ -94,9 +94,7 @@ func Convert(pages []extract.PageResult, opts Options) (string, Complexity) {
 		for _, ln := range groupLines(remainder, pageNum) {
 			blocks = append(blocks, block{page: pageNum, y: ln.y, line: &ln})
 		}
-		for _, ln := range groupLines(table.RemainderAndAlignmentItems(page, regions, remainder), pageNum) {
-			fontLines = append(fontLines, ln)
-		}
+		fontLines = append(fontLines, groupLines(table.RemainderAndAlignmentItems(page, regions, remainder), pageNum)...)
 		if hasColumns(page.Items) {
 			pagesWithCols = append(pagesWithCols, pageNum)
 		}
