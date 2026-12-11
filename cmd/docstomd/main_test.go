@@ -1,16 +1,18 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"image"
 	"image/png"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -99,7 +101,7 @@ func TestHelpExitsZero(t *testing.T) {
 		if code != exitOK {
 			t.Errorf("%v: exit = %d, want %d", args, code, exitOK)
 		}
-		for _, want := range []string{"convert", "--ocr-dry-run", "--ocr-max-pages", "MISTRAL_API_KEY"} {
+		for _, want := range []string{"convert", "--ocr-dry-run", "--ocr-max-pages", "--omit-header-footer", "MISTRAL_API_KEY"} {
 			if !strings.Contains(stdout, want) {
 				t.Errorf("%v: usage missing %q:\n%s", args, want, stdout)
 			}
@@ -116,7 +118,77 @@ func TestSubcommandHelpExitsZero(t *testing.T) {
 		if !strings.Contains(stdout, "usage") {
 			t.Errorf("%s --help: stdout missing usage:\n%s", cmd, stdout)
 		}
+		if cmd == "convert" && !strings.Contains(stdout, "omit-header-footer") {
+			t.Errorf("convert --help missing omit-header-footer:\n%s", stdout)
+		}
 	}
+}
+
+func TestOmitHeaderFooter(t *testing.T) {
+	data := headerFooterDocx(t)
+	path := filepath.Join(t.TempDir(), "note.docx")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := docstomd.Convert(context.Background(), bytes.NewReader(data), docstomd.Options{FileName: "note.docx"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Markdown != "Body paragraph.\n\n**Header**\n\nClassification: Confidential\n\n**Footer**\n\nValid until 2026-12-31\n" {
+		t.Fatalf("default markdown:\n%s", kept.Markdown)
+	}
+	dropped, err := docstomd.Convert(context.Background(), bytes.NewReader(data), docstomd.Options{FileName: "note.docx", OmitHeaderFooter: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dropped.Markdown != "Body paragraph.\n" {
+		t.Fatalf("omitted markdown:\n%s", dropped.Markdown)
+	}
+	code, stdout, stderr := runCLI(t, "convert", path)
+	if code != exitOK || stdout != kept.Markdown {
+		t.Fatalf("cli default: exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+	}
+	code, stdout, stderr = runCLI(t, "convert", "--omit-header-footer", path)
+	if code != exitOK || stdout != dropped.Markdown {
+		t.Fatalf("cli omit: exit %d\nstdout %q\nstderr %s", code, stdout, stderr)
+	}
+}
+
+func headerFooterDocx(t *testing.T) []byte {
+	t.Helper()
+	const wNS = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`
+	parts := map[string]string{
+		"word/document.xml": `<w:document ` + wNS + ` xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>` +
+			`<w:p><w:r><w:t>Body paragraph.</w:t></w:r></w:p>` +
+			`<w:sectPr><w:headerReference w:type="default" r:id="rIdH"/><w:footerReference w:type="default" r:id="rIdF"/></w:sectPr>` +
+			`</w:body></w:document>`,
+		"word/_rels/document.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+			`<Relationship Id="rIdH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>` +
+			`<Relationship Id="rIdF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>` +
+			`</Relationships>`,
+		"word/header1.xml": `<w:hdr ` + wNS + `><w:p><w:r><w:t>Classification: Confidential</w:t></w:r></w:p></w:hdr>`,
+		"word/footer1.xml": `<w:ftr ` + wNS + `><w:p><w:r><w:t>Valid until 2026-12-31</w:t></w:r></w:p></w:ftr>`,
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	names := make([]string, 0, len(parts))
+	for name := range parts {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		f, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(f, parts[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
 
 func TestUnknownCommandExitsOne(t *testing.T) {

@@ -15,12 +15,15 @@ type renderer struct {
 	anchors anchorMap
 }
 
-// Render serializes doc deterministically. Footnotes are numbered in
-// first-reference order with unreferenced notes after, and their definitions
-// follow the body.
+// Render serializes doc deterministically. Headers and footers follow the
+// body, each distinct run under a label, and footnote definitions follow
+// those. Footnotes are numbered in first-reference order across the body,
+// headers and footers, with unreferenced notes after.
 func Render(doc *model.Document) string {
 	r := &renderer{notes: numberNotes(doc), anchors: resolveAnchors(doc)}
 	parts := r.blockParts(doc.Blocks)
+	parts = r.appendLabeled(parts, "Header", doc.Headers)
+	parts = r.appendLabeled(parts, "Footer", doc.Footers)
 	type numbered struct {
 		note *model.Note
 		num  int
@@ -81,13 +84,36 @@ func numberNotes(doc *model.Document) map[string]int {
 			}
 		}
 	}
-	walkInlines(doc.Blocks, visit)
+	for _, blocks := range stories(doc) {
+		walkInlines(blocks, visit)
+	}
 	for _, n := range doc.Notes {
 		if _, numbered := nums[n.ID]; valid[n.ID] != nil && !numbered {
 			nums[n.ID] = len(nums) + 1
 		}
 	}
 	return nums
+}
+
+func stories(doc *model.Document) [][]model.Block {
+	out := make([][]model.Block, 0, 1+len(doc.Headers)+len(doc.Footers))
+	out = append(out, doc.Blocks)
+	out = append(out, doc.Headers...)
+	out = append(out, doc.Footers...)
+	return out
+}
+
+func (r *renderer) appendLabeled(parts []string, label string, runs [][]model.Block) []string {
+	seen := map[string]bool{}
+	for _, blocks := range runs {
+		body := r.blocks(blocks)
+		if body == "" || seen[body] {
+			continue
+		}
+		seen[body] = true
+		parts = append(parts, "**"+label+"**", body)
+	}
+	return parts
 }
 
 func (r *renderer) blockParts(blocks []model.Block) []string {

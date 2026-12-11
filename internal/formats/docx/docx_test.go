@@ -610,3 +610,175 @@ func TestStyleNumberingLevelFindsNearestBoundStyle(t *testing.T) {
 		}
 	}
 }
+
+func officeRel(id, kind, target string) string {
+	return `<Relationship Id="` + id + `" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/` + kind + `" Target="` + target + `"/>`
+}
+
+func relsPart(inner string) string {
+	return `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` + inner + `</Relationships>`
+}
+
+func hdrPart(inner string) string {
+	return `<w:hdr ` + wNS + ` xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">` + inner + `</w:hdr>`
+}
+
+func ftrPart(inner string) string {
+	return `<w:ftr ` + wNS + `>` + inner + `</w:ftr>`
+}
+
+func wP(text string) string {
+	return `<w:p><w:r><w:t>` + text + `</w:t></w:r></w:p>`
+}
+
+func headerRef(typ, id string) string {
+	return `<w:headerReference w:type="` + typ + `" r:id="` + id + `"/>`
+}
+
+func footerRef(typ, id string) string {
+	return `<w:footerReference w:type="` + typ + `" r:id="` + id + `"/>`
+}
+
+func TestHeaderAndFooterFollowBody(t *testing.T) {
+	md := markdown(t, map[string]string{
+		"word/document.xml":            body(wP("Body paragraph.") + `<w:sectPr>` + headerRef("default", "rIdH") + footerRef("default", "rIdF") + `</w:sectPr>`),
+		"word/_rels/document.xml.rels": relsPart(officeRel("rIdH", "header", "header1.xml") + officeRel("rIdF", "footer", "footer1.xml")),
+		"word/header1.xml":             hdrPart(wP("Classification: Confidential")),
+		"word/footer1.xml":             ftrPart(wP("Valid until 2026-12-31")),
+	})
+	want := "Body paragraph.\n\n**Header**\n\nClassification: Confidential\n\n**Footer**\n\nValid until 2026-12-31\n"
+	if md != want {
+		t.Fatalf("got %q\nwant %q", md, want)
+	}
+}
+
+func TestSectionHeaders(t *testing.T) {
+	section := func(text, refs string) string {
+		return `<w:p><w:pPr><w:sectPr>` + refs + `</w:sectPr></w:pPr><w:r><w:t>` + text + `</w:t></w:r></w:p>`
+	}
+	docRels := relsPart(officeRel("rId1", "header", "header1.xml") + officeRel("rId2", "header", "header2.xml"))
+	parts := func(bodyInner string) map[string]string {
+		return map[string]string{
+			"word/document.xml":            body(bodyInner),
+			"word/_rels/document.xml.rels": docRels,
+			"word/header1.xml":             hdrPart(wP("Alpha")),
+			"word/header2.xml":             hdrPart(wP("Beta")),
+		}
+	}
+	t.Run("shared part once", func(t *testing.T) {
+		md := markdown(t, parts(section("One", headerRef("default", "rId1"))+wP("Two")+`<w:sectPr>`+headerRef("default", "rId1")+`</w:sectPr>`))
+		want := "One\n\nTwo\n\n**Header**\n\nAlpha\n"
+		if md != want {
+			t.Fatalf("got %q\nwant %q", md, want)
+		}
+	})
+	t.Run("distinct headers", func(t *testing.T) {
+		md := markdown(t, parts(section("One", headerRef("default", "rId1"))+wP("Two")+`<w:sectPr>`+headerRef("default", "rId2")+`</w:sectPr>`))
+		want := "One\n\nTwo\n\n**Header**\n\nAlpha\n\n**Header**\n\nBeta\n"
+		if md != want {
+			t.Fatalf("got %q\nwant %q", md, want)
+		}
+	})
+	t.Run("later section inherits a dormant first header", func(t *testing.T) {
+		md := markdown(t, parts(section("One", headerRef("first", "rId1"))+wP("Two")+`<w:sectPr><w:titlePg/></w:sectPr>`))
+		want := "One\n\nTwo\n\n**Header**\n\nAlpha\n"
+		if md != want {
+			t.Fatalf("got %q\nwant %q", md, want)
+		}
+	})
+	t.Run("last reference of a type wins", func(t *testing.T) {
+		md := markdown(t, parts(wP("Body")+`<w:sectPr>`+headerRef("default", "rId1")+headerRef("default", "rId2")+`</w:sectPr>`))
+		want := "Body\n\n**Header**\n\nBeta\n"
+		if md != want {
+			t.Fatalf("got %q\nwant %q", md, want)
+		}
+	})
+	t.Run("content control", func(t *testing.T) {
+		inner := `<w:sdt><w:sdtContent>` + wP("Inside") + `<w:sectPr>` + headerRef("default", "rId1") + `</w:sectPr></w:sdtContent></w:sdt>`
+		md := markdown(t, parts(inner))
+		want := "Inside\n\n**Header**\n\nAlpha\n"
+		if md != want {
+			t.Fatalf("got %q\nwant %q", md, want)
+		}
+	})
+}
+
+func TestTitleAndEvenHeaders(t *testing.T) {
+	refs := headerRef("first", "rIdF") + headerRef("default", "rIdD") + headerRef("even", "rIdE")
+	parts := map[string]string{
+		"word/document.xml":            body(wP("Body") + `<w:sectPr>` + refs + `<w:titlePg/></w:sectPr>`),
+		"word/_rels/document.xml.rels": relsPart(officeRel("rIdF", "header", "first.xml") + officeRel("rIdD", "header", "default.xml") + officeRel("rIdE", "header", "even.xml")),
+		"word/first.xml":               hdrPart(wP("Cover")),
+		"word/default.xml":             hdrPart(wP("Running")),
+		"word/even.xml":                hdrPart(wP("Even page")),
+	}
+	without := markdown(t, parts)
+	want := "Body\n\n**Header**\n\nCover\n\n**Header**\n\nRunning\n"
+	if without != want {
+		t.Fatalf("without even-and-odd:\n got %q\nwant %q", without, want)
+	}
+	parts["word/settings.xml"] = `<w:settings ` + wNS + `><w:evenAndOddHeaders/></w:settings>`
+	with := markdown(t, parts)
+	want = "Body\n\n**Header**\n\nCover\n\n**Header**\n\nRunning\n\n**Header**\n\nEven page\n"
+	if with != want {
+		t.Fatalf("with even-and-odd:\n got %q\nwant %q", with, want)
+	}
+	delete(parts, "word/settings.xml")
+	noTitle := map[string]string{}
+	for k, v := range parts {
+		noTitle[k] = v
+	}
+	noTitle["word/document.xml"] = body(wP("Body") + `<w:sectPr>` + refs + `</w:sectPr>`)
+	got := markdown(t, noTitle)
+	want = "Body\n\n**Header**\n\nRunning\n"
+	if got != want {
+		t.Fatalf("without title page:\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestEmptyHeaderIsOmitted(t *testing.T) {
+	md := markdown(t, map[string]string{
+		"word/document.xml":            body(wP("Body") + `<w:sectPr>` + headerRef("default", "rIdH") + `</w:sectPr>`),
+		"word/_rels/document.xml.rels": relsPart(officeRel("rIdH", "header", "header1.xml")),
+		"word/header1.xml":             hdrPart(`<w:p/>`),
+	})
+	if md != "Body\n" {
+		t.Fatalf("got %q", md)
+	}
+}
+
+func TestMissingHeaderPartIsSkipped(t *testing.T) {
+	md := markdown(t, map[string]string{
+		"word/document.xml":            body(wP("Body") + `<w:sectPr>` + headerRef("default", "rIdH") + `</w:sectPr>`),
+		"word/_rels/document.xml.rels": relsPart(officeRel("rIdH", "header", "header1.xml")),
+	})
+	if md != "Body\n" {
+		t.Fatalf("got %q", md)
+	}
+}
+
+func TestHeaderImageUsesPartRelationships(t *testing.T) {
+	md := markdown(t, map[string]string{
+		"word/document.xml":            body(wP("Body") + `<w:sectPr>` + headerRef("default", "rIdH") + `</w:sectPr>`),
+		"word/_rels/document.xml.rels": relsPart(officeRel("rIdH", "header", "header1.xml") + officeRel("rId1", "image", "https://e.com/not-the-seal.png")),
+		"word/header1.xml":             hdrPart(`<w:p><w:r><w:drawing><wp:docPr descr="Seal"/><a:blip r:link="rId1"/></w:drawing></w:r></w:p>`),
+		"word/_rels/header1.xml.rels":  relsPart(`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="https://e.com/seal.png" TargetMode="External"/>`),
+	})
+	want := "Body\n\n**Header**\n\n![Seal](https://e.com/seal.png)\n"
+	if md != want {
+		t.Fatalf("got %q\nwant %q", md, want)
+	}
+}
+
+func TestHeaderListStartsItsOwnCount(t *testing.T) {
+	md := markdown(t, map[string]string{
+		"word/document.xml":            body(numberedPara + numberedPara + `<w:sectPr>` + headerRef("default", "rIdH") + `</w:sectPr>`),
+		"word/_rels/document.xml.rels": relsPart(officeRel("rIdH", "header", "header1.xml")),
+		"word/numbering.xml":           numbering(`<w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>`),
+		"word/header1.xml":             hdrPart(numberedPara),
+	})
+	want := "1. item\n2. item\n\n**Header**\n\n1. item\n"
+	if md != want {
+		t.Fatalf("got %q\nwant %q", md, want)
+	}
+}
